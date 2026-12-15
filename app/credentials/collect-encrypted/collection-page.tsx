@@ -106,14 +106,15 @@ function vaultEncryptionKey(value: unknown): VaultEncryptionKey {
   const key = value as VaultEncryptionKey | undefined;
   if (
     typeof key?.kid !== 'string' ||
-    key.jwk?.kty !== 'EC' ||
-    key.jwk.crv !== 'P-256' ||
-    typeof key.jwk.x !== 'string' ||
-    typeof key.jwk.y !== 'string'
+    key.alg !== 'RSA-OAEP-256' ||
+    key.enc !== 'A256GCM' ||
+    key.jwk?.kty !== 'RSA' ||
+    typeof key.jwk.n !== 'string' ||
+    typeof key.jwk.e !== 'string'
   ) {
     throw new CredentialFormError('unavailable');
   }
-  return { kid: key.kid, jwk: { kty: 'EC', crv: 'P-256', x: key.jwk.x, y: key.jwk.y } };
+  return { kid: key.kid, alg: key.alg, enc: key.enc, jwk: { kty: 'RSA', n: key.jwk.n, e: key.jwk.e } };
 }
 
 function Message({ children }: { children: React.ReactNode }) {

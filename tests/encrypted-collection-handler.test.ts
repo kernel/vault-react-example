@@ -11,8 +11,13 @@ const token = 'a'.repeat(43);
 const digest = collectionTokenDigest(token);
 const authorization = `Bearer ${token}`;
 const now = 1_700_000_000_000;
-const encryptionKey: VaultEncryptionKey = { kid: 'vtk_example', jwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } };
-const jwe = 'eyJhbGciOiJFQ0RILUVTIn0..aXY.Y2lwaGVydGV4dA.dGFn';
+const encryptionKey: VaultEncryptionKey = {
+  kid: 'vtk_example',
+  alg: 'RSA-OAEP-256',
+  enc: 'A256GCM',
+  jwk: { kty: 'RSA', n: 'n', e: 'AQAB' },
+};
+const jwe = 'eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIiwia2lkIjoidnRrX2V4YW1wbGUifQ.a2V5.aXY.Y2lwaGVydGV4dA.dGFn';
 
 function credentialItem(): CredentialItem {
   return {

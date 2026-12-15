@@ -40,8 +40,10 @@ export class KernelCredentialVaultClient implements CredentialVaultClient {
   }
 
   async encryptionKey(request: CollectionRequest): Promise<VaultEncryptionKey> {
-    const { kid, jwk } = await this.kernel.vaults.retrieveEncryptionKey(request.vaultId, this.requestOptions);
-    return { kid, jwk };
+    return this.kernel.get<VaultEncryptionKey>(`/vaults/${encodeURIComponent(request.vaultId)}/encryption_key`, {
+      ...this.requestOptions,
+      query: { alg: 'RSA-OAEP-256' },
+    });
   }
 
   async update(request: CollectionRequest, submission: CredentialSubmission | EncryptedSubmission) {
@@ -105,7 +107,7 @@ export class MockCredentialVaultClient implements CredentialVaultClient {
     const { privateKey, public: key } = await this.keyPair();
     try {
       const { plaintext, protectedHeader } = await compactDecrypt(encrypted, privateKey, {
-        keyManagementAlgorithms: ['ECDH-ES'],
+        keyManagementAlgorithms: ['RSA-OAEP-256'],
         contentEncryptionAlgorithms: ['A256GCM'],
       });
       if (protectedHeader.kid !== key.kid) throw new Error('kid mismatch');
@@ -117,9 +119,15 @@ export class MockCredentialVaultClient implements CredentialVaultClient {
 
   private keyPair() {
     this.key ??= (async () => {
-      const { publicKey, privateKey } = await generateKeyPair('ECDH-ES', { crv: 'P-256' });
-      const { x, y } = await exportJWK(publicKey);
-      return { privateKey, public: { kid: 'vtk_mock', jwk: { kty: 'EC', crv: 'P-256', x: x!, y: y! } } };
+      const { publicKey, privateKey } = await generateKeyPair('RSA-OAEP-256');
+      const { n, e } = await exportJWK(publicKey);
+      const key: VaultEncryptionKey = {
+        kid: 'vtk_mock',
+        alg: 'RSA-OAEP-256',
+        enc: 'A256GCM',
+        jwk: { kty: 'RSA', n: n!, e: e! },
+      };
+      return { privateKey, public: key };
     })();
     return this.key;
   }

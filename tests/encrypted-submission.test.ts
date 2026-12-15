@@ -3,7 +3,7 @@ import { createCollectionHandler } from '../lib/collection-handler';
 import { encryptSubmission } from '../lib/encrypted-submission';
 import type { CollectionRequest, CollectionRequestStore } from '../lib/request-store';
 import { collectionTokenDigest } from '../lib/server-token';
-import { MockCredentialVaultClient, VaultInvalidRequestError } from '../lib/vault-client';
+import { KernelCredentialVaultClient, MockCredentialVaultClient, VaultInvalidRequestError } from '../lib/vault-client';
 
 const origin = 'https://app.example.com';
 const token = 'b'.repeat(43);
@@ -17,6 +17,27 @@ const request: CollectionRequest = {
   consumedAt: null,
   revokedAt: null,
 };
+
+test('the backend explicitly requests the RSA key', async () => {
+  const key = await new MockCredentialVaultClient().encryptionKey();
+  let path: string | undefined;
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      path = url.pathname + url.search;
+      return Response.json(key);
+    },
+  });
+  try {
+    const client = new KernelCredentialVaultClient('test-key', server.url.origin);
+    expect(await client.encryptionKey(request)).toEqual(key);
+    expect(path).toBe('/vaults/mock-vault/encryption_key?alg=RSA-OAEP-256');
+  } finally {
+    server.stop();
+  }
+});
 
 test('the browser encrypts every entered value and keeps clears as null', async () => {
   const vault = new MockCredentialVaultClient();

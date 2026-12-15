@@ -84,8 +84,8 @@ export function createCollectionHandler({
       if (item.id !== mapping.itemId) return json({ code: 'unavailable' }, 404);
       if (request.method === 'GET') {
         if (!encrypted) return json(item);
-        const { kid, jwk } = await vault.encryptionKey(mapping);
-        return json({ item, encryption_key: { kid, jwk } });
+        const { kid, alg, enc, jwk } = await vault.encryptionKey(mapping);
+        return json({ item, encryption_key: { kid, alg, enc, jwk } });
       }
       if (!request.headers.get('Content-Type')?.startsWith('application/json')) {
         return json({ code: 'invalid' }, 400);
