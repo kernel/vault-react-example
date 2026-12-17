@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { VaultRsaEncryptionKey } from '@onkernel/sdk/resources/vaults';
 import {
   CredentialForm,
   CredentialFormError,
@@ -9,7 +10,7 @@ import {
   type CredentialItem,
 } from '@onkernel/vault-react';
 import { readCollectionToken } from '@/lib/collection-token';
-import { encryptSubmission, type VaultEncryptionKey } from '@/lib/encrypted-submission';
+import { encryptSubmission } from '@/lib/encrypted-submission';
 
 const endpoint = '/api/credential-requests/current-encrypted';
 const errorCodes = new Set<CollectionErrorCode>([
@@ -44,7 +45,7 @@ export function CollectionPage() {
 }
 
 function RequestForm({ token }: { token: string }) {
-  const [collection, setCollection] = useState<{ item: CredentialItem; key: VaultEncryptionKey }>();
+  const [collection, setCollection] = useState<{ item: CredentialItem; key: VaultRsaEncryptionKey }>();
   const [failure, setFailure] = useState<CollectionErrorCode>();
   const authorization = `Bearer ${token}`;
 
@@ -102,18 +103,19 @@ function RequestForm({ token }: { token: string }) {
   );
 }
 
-function vaultEncryptionKey(value: unknown): VaultEncryptionKey {
-  const key = value as VaultEncryptionKey | undefined;
+function vaultEncryptionKey(value: unknown): VaultRsaEncryptionKey {
+  const key = value as VaultRsaEncryptionKey | undefined;
   if (
     typeof key?.kid !== 'string' ||
-    key.jwk?.kty !== 'EC' ||
-    key.jwk.crv !== 'P-256' ||
-    typeof key.jwk.x !== 'string' ||
-    typeof key.jwk.y !== 'string'
+    key.alg !== 'RSA-OAEP-256' ||
+    key.enc !== 'A256GCM' ||
+    key.jwk?.kty !== 'RSA' ||
+    typeof key.jwk.n !== 'string' ||
+    typeof key.jwk.e !== 'string'
   ) {
     throw new CredentialFormError('unavailable');
   }
-  return { kid: key.kid, jwk: { kty: 'EC', crv: 'P-256', x: key.jwk.x, y: key.jwk.y } };
+  return { kid: key.kid, alg: key.alg, enc: key.enc, jwk: { kty: 'RSA', n: key.jwk.n, e: key.jwk.e } };
 }
 
 function Message({ children }: { children: React.ReactNode }) {

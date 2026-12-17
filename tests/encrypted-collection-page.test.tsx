@@ -40,9 +40,13 @@ afterEach(async () => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test('keeps the capability in the fragment and sends only ciphertext', async () => {
-  const { publicKey, privateKey } = await generateKeyPair('ECDH-ES', { crv: 'P-256' });
-  const { x, y } = await exportJWK(publicKey);
-  const encryption_key = { kid: 'vtk_example', jwk: { kty: 'EC', crv: 'P-256', x, y } };
+  const { publicKey, privateKey } = await generateKeyPair('RSA-OAEP-256');
+  const encryption_key = {
+    kid: 'vtk_example',
+    alg: 'RSA-OAEP-256',
+    enc: 'A256GCM',
+    jwk: await exportJWK(publicKey),
+  };
   const fetcher = Object.assign(
     mock(async (_input: string | URL | Request, _init?: RequestInit) =>
       Response.json({ item: item(), encryption_key }),
@@ -81,7 +85,7 @@ test('keeps the capability in the fragment and sends only ciphertext', async () 
   expect(sent.version).toBe(1);
   const { plaintext, protectedHeader } = await compactDecrypt(sent.fields.password.encrypted_value, privateKey);
   expect(new TextDecoder().decode(plaintext)).toBe('replacement');
-  expect(protectedHeader).toMatchObject({ alg: 'ECDH-ES', enc: 'A256GCM', kid: 'vtk_example' });
+  expect(protectedHeader).toMatchObject({ alg: 'RSA-OAEP-256', enc: 'A256GCM', kid: 'vtk_example' });
   expect(window.location.pathname).toBe('/credentials/collect-encrypted');
   expect(window.location.hash).toBe('');
 });

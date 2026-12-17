@@ -63,17 +63,17 @@ Successful submissions mark the mapping consumed. Kernel writes include both the
 
 The encrypted flow differs from the default flow in three places:
 
-1. `GET /api/credential-requests/current-encrypted` returns `{ item, encryption_key }`. The backend gets the key from `kernel.vaults.retrieveEncryptionKey(vaultId)` (`GET /vaults/{id_or_name}/encryption_key`). Each vault has its own P-256 key; it is public and stable for the vault's lifetime.
-2. On submit, the page encrypts every entered value as a compact JWE (`alg: ECDH-ES`, `enc: A256GCM`, the vault's `kid` in the header). Clearing an optional field stays `{ "value": null }`.
+1. `GET /api/credential-requests/current-encrypted` returns `{ item, encryption_key }`. The backend calls `kernel.vaults.retrieveEncryptionKey(vaultId, { alg: 'RSA-OAEP-256' })` with `@onkernel/sdk` 0.164.0 or newer. Each vault has its own RSA key; it is public and stable for the vault's lifetime.
+2. On submit, the page encrypts every entered value as a compact JWE using the returned `jwk` and setting `alg`, `enc`, and `kid` from the response in the protected header. Clearing an optional field stays `{ "value": null }`.
 3. The backend passes each field through unchanged, and `kernel.vaults.items.update` sends it to Kernel, which decrypts and validates it exactly like `value`:
 
 ```json
-{ "version": 3, "fields": { "password": { "encrypted_value": "eyJhbGciOiJFQ0RILUVTIi..." } } }
+{ "version": 3, "fields": { "password": { "encrypted_value": "eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIi..." } } }
 ```
 
 The encrypted route rejects plaintext `value` strings, so a misconfigured page cannot silently fall back to plaintext. Kernel rejects ciphertext encrypted for a different vault with `400 encryption_key_mismatch`, which this example reports as `invalid`.
 
-Requires `@onkernel/sdk` 0.122.0 or newer and HTTPS (WebCrypto needs a secure context; `localhost` also works). The page's JavaScript still sees raw values before encrypting them, so keep the collection route free of third-party scripts. If your backend already holds plaintext, use the default flow.
+Requires HTTPS (WebCrypto needs a secure context; `localhost` also works). The page's JavaScript still sees raw values before encrypting them, so keep the collection route free of third-party scripts. If your backend already holds plaintext, use the default flow.
 
 ## Card capture
 
