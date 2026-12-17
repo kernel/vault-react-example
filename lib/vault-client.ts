@@ -1,8 +1,9 @@
 import Kernel, { APIError, ConflictError } from '@onkernel/sdk';
+import type { VaultRsaEncryptionKey } from '@onkernel/sdk/resources/vaults';
 import type { CredentialVaultItem, VaultItem } from '@onkernel/sdk/resources/vaults/items';
 import type { CredentialItem, CredentialSubmission } from '@onkernel/vault-react/data';
 import { compactDecrypt, exportJWK, generateKeyPair, type CryptoKey } from 'jose';
-import type { EncryptedSubmission, VaultEncryptionKey } from './encrypted-submission';
+import type { EncryptedSubmission } from './encrypted-submission';
 import type { CollectionRequest } from './request-store';
 
 export class VaultConflictError extends Error {}
@@ -10,7 +11,7 @@ export class VaultInvalidRequestError extends Error {}
 
 export interface CredentialVaultClient {
   retrieve(request: CollectionRequest): Promise<unknown>;
-  encryptionKey(request: CollectionRequest): Promise<VaultEncryptionKey>;
+  encryptionKey(request: CollectionRequest): Promise<VaultRsaEncryptionKey>;
   update(request: CollectionRequest, submission: CredentialSubmission | EncryptedSubmission): Promise<unknown>;
 }
 
@@ -39,11 +40,14 @@ export class KernelCredentialVaultClient implements CredentialVaultClient {
     );
   }
 
-  async encryptionKey(request: CollectionRequest): Promise<VaultEncryptionKey> {
-    return this.kernel.get<VaultEncryptionKey>(`/vaults/${encodeURIComponent(request.vaultId)}/encryption_key`, {
-      ...this.requestOptions,
-      query: { alg: 'RSA-OAEP-256' },
-    });
+  async encryptionKey(request: CollectionRequest): Promise<VaultRsaEncryptionKey> {
+    const key = await this.kernel.vaults.retrieveEncryptionKey(
+      request.vaultId,
+      { alg: 'RSA-OAEP-256' },
+      this.requestOptions,
+    );
+    if (key.alg !== 'RSA-OAEP-256') throw new Error('unexpected vault encryption algorithm');
+    return key;
   }
 
   async update(request: CollectionRequest, submission: CredentialSubmission | EncryptedSubmission) {
@@ -72,7 +76,7 @@ export class KernelCredentialVaultClient implements CredentialVaultClient {
 /** Stands in for Kernel, including decrypting `encrypted_value` with the vault's private key. */
 export class MockCredentialVaultClient implements CredentialVaultClient {
   private readonly items = new Map<string, CredentialItem>();
-  private key?: Promise<{ public: VaultEncryptionKey; privateKey: CryptoKey }>;
+  private key?: Promise<{ public: VaultRsaEncryptionKey; privateKey: CryptoKey }>;
 
   async retrieve(request: CollectionRequest) {
     const item = this.items.get(request.itemId) ?? this.createItem(request.itemId);
@@ -121,7 +125,7 @@ export class MockCredentialVaultClient implements CredentialVaultClient {
     this.key ??= (async () => {
       const { publicKey, privateKey } = await generateKeyPair('RSA-OAEP-256');
       const { n, e } = await exportJWK(publicKey);
-      const key: VaultEncryptionKey = {
+      const key: VaultRsaEncryptionKey = {
         kid: 'vtk_mock',
         alg: 'RSA-OAEP-256',
         enc: 'A256GCM',

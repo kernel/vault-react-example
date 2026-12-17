@@ -5,7 +5,7 @@
     "": {
       "name": "vault-react-example",
       "dependencies": {
-        "@onkernel/sdk": "^0.148.0",
+        "@onkernel/sdk": "^0.164.0",
         "@onkernel/vault-react": "^0.5.0",
         "jose": "^6.2.12",
         "next": "^16.3.5",
@@ -99,7 +99,7 @@
 
     "@next/swc-win32-x64-msvc": ["@next/swc-win32-x64-msvc@16.3.5", "", { "os": "win32", "cpu": "x64" }, "sha512-LNdCHzgLFc+UeqMS84LzXPaeBRKyqDN9OMyFAr1OrB0XrNw78IRrEVtZvvA7245W/HsaoeVOQX9jPjPk8jojwA=="],
 
-    "@onkernel/sdk": ["@onkernel/sdk@0.148.0", "", {}, "sha512-e58SYGkmQoKMTKYv8SNpzbO4uE9Bhz/7dv6iyW8V1dq/m9V7CHNa8L3o9peP2arbaQdyqWCt5kljxKrK5XnlOw=="],
+    "@onkernel/sdk": ["@onkernel/sdk@0.164.0", "", { "peerDependencies": { "@aws-sdk/client-sts": ">=3.935.0" }, "optionalPeers": ["@aws-sdk/client-sts"] }, "sha512-THpQ44f9JIL+8mEO0K7geFUNd0CrFXIaE179DuepJm2ygQnYPp62XLVdLQeAVcuFf0E1MM3K0FjV+/wV4vb1cw=="],
 
     "@onkernel/vault-react": ["@onkernel/vault-react@0.5.0", "", { "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-hm1UvjjcoKdWHpiRxCJ3hmI/xXLDHhBTmHhgwJbgC6rAfDlOcNXbkgTVatxu9IxzgENCMiQRGgqNei18VHv6mg=="],
 

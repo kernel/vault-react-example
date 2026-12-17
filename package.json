@@ -12,7 +12,7 @@
     "create-card-link": "bun run scripts/create-card-link.ts"
   },
   "dependencies": {
-    "@onkernel/sdk": "^0.148.0",
+    "@onkernel/sdk": "^0.164.0",
     "@onkernel/vault-react": "^0.5.0",
     "jose": "^6.2.12",
     "next": "^16.3.5",

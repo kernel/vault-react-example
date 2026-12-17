@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'bun:test';
+import type { VaultRsaEncryptionKey } from '@onkernel/sdk/resources/vaults';
 import type { CredentialItem } from '@onkernel/vault-react/data';
 import { createCollectionHandler } from '../lib/collection-handler';
-import type { EncryptedSubmission, VaultEncryptionKey } from '../lib/encrypted-submission';
+import type { EncryptedSubmission } from '../lib/encrypted-submission';
 import type { CollectionRequest, CollectionRequestStore } from '../lib/request-store';
 import { collectionTokenDigest } from '../lib/server-token';
 import { VaultConflictError, type CredentialVaultClient } from '../lib/vault-client';
@@ -11,7 +12,7 @@ const token = 'a'.repeat(43);
 const digest = collectionTokenDigest(token);
 const authorization = `Bearer ${token}`;
 const now = 1_700_000_000_000;
-const encryptionKey: VaultEncryptionKey = {
+const encryptionKey: VaultRsaEncryptionKey = {
   kid: 'vtk_example',
   alg: 'RSA-OAEP-256',
   enc: 'A256GCM',
