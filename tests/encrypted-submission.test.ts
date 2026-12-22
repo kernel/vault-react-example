@@ -18,8 +18,8 @@ const request: CollectionRequest = {
   revokedAt: null,
 };
 
-test('the backend explicitly requests the RSA key', async () => {
-  const key = await new MockCredentialVaultClient().encryptionKey();
+test('the backend explicitly requests the HPKE key', async () => {
+  const key = await new MockCredentialVaultClient().encryptionKey(request);
   let path: string | undefined;
   let response = Response.json(key);
   const server = Bun.serve({
@@ -34,7 +34,7 @@ test('the backend explicitly requests the RSA key', async () => {
   try {
     const client = new KernelCredentialVaultClient('test-key', server.url.origin);
     expect(await client.encryptionKey(request)).toEqual(key);
-    expect(path).toBe('/vaults/mock-vault/encryption_key?alg=RSA-OAEP-256');
+    expect(path).toBe('/vaults/mock-vault/encryption_key?alg=HPKE-ML-KEM-768');
 
     response = Response.json({ alg: 'ECDH-ES' });
     await expect(client.encryptionKey(request)).rejects.toThrow('unexpected vault encryption algorithm');
@@ -45,7 +45,7 @@ test('the backend explicitly requests the RSA key', async () => {
 
 test('the browser encrypts every entered value and keeps clears as null', async () => {
   const vault = new MockCredentialVaultClient();
-  const key = await vault.encryptionKey();
+  const key = await vault.encryptionKey(request);
   const encrypted = await encryptSubmission(
     { version: 1, fields: { email: { value: 'user@example.com' }, password: { value: 'hunter2' } } },
     key,
@@ -56,6 +56,15 @@ test('the browser encrypts every entered value and keeps clears as null', async 
 
   const cleared = await encryptSubmission({ version: 1, fields: { password: { value: null } } }, key);
   expect(cleared.fields.password).toEqual({ value: null });
+});
+
+test('repeated values use fresh HPKE encapsulations', async () => {
+  const key = await new MockCredentialVaultClient().encryptionKey(request);
+  const { fields } = await encryptSubmission(
+    { version: 1, fields: { email: { value: 'same' }, password: { value: 'same' } } },
+    key,
+  );
+  expect(fields.email).not.toEqual(fields.password);
 });
 
 test('ciphertext round-trips through the backend to the vault', async () => {
@@ -98,10 +107,22 @@ test('ciphertext round-trips through the backend to the vault', async () => {
   expect(stored.consumedAt).not.toBeNull();
 });
 
-test('the vault rejects ciphertext encrypted for another key', async () => {
-  const other = await new MockCredentialVaultClient().encryptionKey();
-  const encrypted = await encryptSubmission({ version: 1, fields: { password: { value: 'hunter2' } } }, other);
-  await expect(new MockCredentialVaultClient().update(request, encrypted)).rejects.toBeInstanceOf(
+test('the vault rejects tampered ciphertext and ciphertext for another vault', async () => {
+  const vault = new MockCredentialVaultClient();
+  const key = await vault.encryptionKey(request);
+  const submission = await encryptSubmission(
+    { version: 1, fields: { password: { value: 'hunter2' } } },
+    key,
+  );
+  await expect(vault.update({ ...request, vaultId: 'other' }, submission)).rejects.toBeInstanceOf(
     VaultInvalidRequestError,
   );
+
+  const edit = submission.fields.password;
+  if (!('encrypted_value' in edit)) throw new Error('expected ciphertext');
+  const [version, kid, encoded] = edit.encrypted_value.split('.');
+  const payload = Buffer.from(encoded, 'base64url');
+  payload[payload.length - 1] ^= 1;
+  edit.encrypted_value = `${version}.${kid}.${payload.toString('base64url')}`;
+  await expect(vault.update(request, submission)).rejects.toBeInstanceOf(VaultInvalidRequestError);
 });

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import type { VaultRsaEncryptionKey } from '@onkernel/sdk/resources/vaults';
+import type { VaultHpkeEncryptionKey } from '@onkernel/sdk/resources/vaults';
 import type { CredentialItem } from '@onkernel/vault-react/data';
 import { createCollectionHandler } from '../lib/collection-handler';
 import type { EncryptedSubmission } from '../lib/encrypted-submission';
@@ -12,13 +12,13 @@ const token = 'a'.repeat(43);
 const digest = collectionTokenDigest(token);
 const authorization = `Bearer ${token}`;
 const now = 1_700_000_000_000;
-const encryptionKey: VaultRsaEncryptionKey = {
+const encryptionKey: VaultHpkeEncryptionKey = {
   kid: 'vtk_example',
-  alg: 'RSA-OAEP-256',
+  alg: 'HPKE-ML-KEM-768',
   enc: 'A256GCM',
-  jwk: { kty: 'RSA', n: 'n', e: 'AQAB' },
+  jwk: { kty: 'AKP', alg: 'ML-KEM-768', pub: 'AQID' },
 };
-const jwe = 'eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIiwia2lkIjoidnRrX2V4YW1wbGUifQ.a2V5.aXY.Y2lwaGVydGV4dA.dGFn';
+const envelope = 'hpke-v1.vtk_example.AQID';
 
 function credentialItem(): CredentialItem {
   return {
@@ -140,7 +140,7 @@ test('rejects cross-origin writes before loading the item', async () => {
 test('relays ciphertext to the mapped target with rendered version and consumes the request', async () => {
   const { handler, store, update } = setup();
   const response = await handler(
-    patch({ version: 7, fields: { password: { encrypted_value: jwe }, note: { value: null } } }),
+    patch({ version: 7, fields: { password: { encrypted_value: envelope }, note: { value: null } } }),
   );
   expect(response.status).toBe(200);
   expect(update).toHaveBeenCalledTimes(1);
@@ -151,7 +151,7 @@ test('relays ciphertext to the mapped target with rendered version and consumes 
   });
   expect(update.mock.calls[0][1]).toEqual({
     version: 7,
-    fields: { password: { encrypted_value: jwe }, note: { value: null } },
+    fields: { password: { encrypted_value: envelope }, note: { value: null } },
   });
   expect(store.request?.consumedAt).toBe(now);
   expect(await (await handler(get())).json()).toEqual({ code: 'consumed' });
@@ -166,12 +166,12 @@ test('unchanged completion skips the vault write and consumes the request', asyn
 
 test('stale writes return a conflict without consuming the request', async () => {
   const { handler, store, update } = setup();
-  expect((await handler(patch({ version: 6, fields: { note: { encrypted_value: jwe } } }))).status).toBe(409);
+  expect((await handler(patch({ version: 6, fields: { note: { encrypted_value: envelope } } }))).status).toBe(409);
   expect(update).not.toHaveBeenCalled();
   update.mockImplementationOnce(async () => {
     throw new VaultConflictError();
   });
-  expect((await handler(patch({ version: 7, fields: { note: { encrypted_value: jwe } } }))).status).toBe(409);
+  expect((await handler(patch({ version: 7, fields: { note: { encrypted_value: envelope } } }))).status).toBe(409);
   expect(store.request?.consumedAt).toBeNull();
 });
 
@@ -180,16 +180,18 @@ test('rejects plaintext values, TOTP, unknown fields, required clearing, and mal
   for (const body of [
     { version: 7, fields: { password: { value: 'plaintext' } } },
     { version: 7, fields: { note: { value: '' } } },
-    { version: 7, fields: { note: { value: null, encrypted_value: jwe } } },
-    { version: 7, fields: { note: { encrypted_value: 'not-a-jwe' } } },
-    { version: 7, fields: { note: { encrypted_value: `${jwe}.extra` } } },
+    { version: 7, fields: { note: { value: null, encrypted_value: envelope } } },
+    { version: 7, fields: { note: { encrypted_value: 'a.b.c.d.e' } } },
+    { version: 7, fields: { note: { encrypted_value: 'hpke-v1..AQID' } } },
+    { version: 7, fields: { note: { encrypted_value: 'hpke-v1.vtk_example.' } } },
+    { version: 7, fields: { note: { encrypted_value: `${envelope}.extra` } } },
     { version: 7, fields: { note: { encrypted_value: null } } },
-    { version: 7, fields: { note: { encrypted_value: `${'a'.repeat(24 * 1024)}....` } } },
-    { version: 7, fields: { otp: { encrypted_value: jwe } } },
-    { version: 7, fields: { unknown: { encrypted_value: jwe } } },
+    { version: 7, fields: { note: { encrypted_value: `hpke-v1.vtk_example.${'a'.repeat(24 * 1024)}` } } },
+    { version: 7, fields: { otp: { encrypted_value: envelope } } },
+    { version: 7, fields: { unknown: { encrypted_value: envelope } } },
     { version: 7, fields: { password: { value: null } } },
     { version: 7, fields: {}, vaultId: 'attacker-vault' },
-    { version: 7, fields: { note: { encrypted_value: `a${'.'.repeat(4)}${'b'.repeat(128 * 1024)}` } } },
+    { version: 7, fields: { note: { encrypted_value: `hpke-v1.vtk_example.${'b'.repeat(128 * 1024)}` } } },
   ]) {
     expect((await handler(patch(body))).status).toBe(400);
   }
@@ -204,7 +206,7 @@ test('rejects edits to field types the form does not render, such as passkeys', 
     item.state.fields.login_passkey = { has_value: true };
     return item;
   });
-  for (const edit of [{ encrypted_value: jwe }, { value: null }]) {
+  for (const edit of [{ encrypted_value: envelope }, { value: null }]) {
     const response = await handler(patch({ version: 7, fields: { login_passkey: edit } }));
     expect(response.status).toBe(400);
   }

@@ -52,7 +52,7 @@ The fragment is not sent in page requests or referrers. The page sends it only i
 - `app/api/credential-requests/current` serves safe item data and accepts versioned field edits.
 - `lib/collection-handler.ts` validates the bearer, origin, target, item ID, version, field names, value sizes, and body size.
 - `lib/vault-client.ts` contains real and mock vault adapters. Only the real adapter receives `KERNEL_API_KEY`. The mock adapter generates its own key pair and decrypts `encrypted_value` the way Kernel does.
-- `app/credentials/collect-encrypted` and `app/api/credential-requests/current-encrypted` are the encrypted flow. `lib/encrypted-submission.ts` turns a `CredentialForm` submission into `encrypted_value` fields with [`jose`](https://github.com/panva/jose).
+- `app/credentials/collect-encrypted` and `app/api/credential-requests/current-encrypted` are the encrypted flow. `lib/encrypted-submission.ts` turns a `CredentialForm` submission into `encrypted_value` fields with [hpke-js](https://github.com/dajiaji/hpke-js).
 - `lib/request-store.ts` defines the durable `CollectionRequestStore` boundary.
 - `scripts/create-request.ts` creates a short-lived link without persisting the raw token.
 - `app/cards/add` and `scripts/create-card-link.ts` are the card capture flow. `lib/capture-token.ts` reads the capture token from the fragment.
@@ -63,15 +63,15 @@ Successful submissions mark the mapping consumed. Kernel writes include both the
 
 The encrypted flow differs from the default flow in three places:
 
-1. `GET /api/credential-requests/current-encrypted` returns `{ item, encryption_key }`. The backend calls `kernel.vaults.retrieveEncryptionKey(vaultId, { alg: 'RSA-OAEP-256' })` with `@onkernel/sdk` 0.164.0 or newer. Each vault has its own RSA key; it is public and stable for the vault's lifetime.
-2. On submit, the page encrypts every entered value as a compact JWE using the returned `jwk` and setting `alg`, `enc`, and `kid` from the response in the protected header. Clearing an optional field stays `{ "value": null }`.
+1. `GET /api/credential-requests/current-encrypted` returns `{ item, encryption_key }`. The backend calls `kernel.vaults.retrieveEncryptionKey(vaultId, { alg: 'HPKE-ML-KEM-768' })` with `@onkernel/sdk` 0.166.0 or newer. It checks the algorithm before returning the vault's public key to the browser.
+2. The browser uses HPKE base mode with ML-KEM-768, HKDF-SHA256 and AES-256-GCM. Each field gets a fresh sender context, with UTF-8 `kernel.vault.credential.hpke-v1.<kid>` as `info` and empty additional authenticated data. The browser concatenates the 1088-byte encapsulation and ciphertext (including the tag), then encodes them together as unpadded base64url. Clearing an optional field stays `{ "value": null }`.
 3. The backend passes each field through unchanged, and `kernel.vaults.items.update` sends it to Kernel, which decrypts and validates it exactly like `value`:
 
 ```json
-{ "version": 3, "fields": { "password": { "encrypted_value": "eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIi..." } } }
+{ "version": 3, "fields": { "password": { "encrypted_value": "hpke-v1.<kid>.<payload>" } } }
 ```
 
-The encrypted route rejects plaintext `value` strings, so a misconfigured page cannot silently fall back to plaintext. Kernel rejects ciphertext encrypted for a different vault with `400 encryption_key_mismatch`, which this example reports as `invalid`.
+The encrypted route accepts only `hpke-v1` envelopes and optional clears. It never falls back to RSA or plaintext. Kernel rejects ciphertext encrypted for a different vault with `400 encryption_key_mismatch`, which this example reports as `invalid`.
 
 Requires HTTPS (WebCrypto needs a secure context; `localhost` also works). The page's JavaScript still sees raw values before encrypting them, so keep the collection route free of third-party scripts. If your backend already holds plaintext, use the default flow.
 

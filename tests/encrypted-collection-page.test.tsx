@@ -1,7 +1,8 @@
 import './setup';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import type { CredentialItem } from '@onkernel/vault-react';
-import { compactDecrypt, exportJWK, generateKeyPair } from 'jose';
+import { Aes256Gcm, CipherSuite, HkdfSha256 } from '@hpke/core';
+import { MlKem768 } from '@hpke/ml-kem';
 
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
@@ -40,12 +41,14 @@ afterEach(async () => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test('keeps the capability in the fragment and sends only ciphertext', async () => {
-  const { publicKey, privateKey } = await generateKeyPair('RSA-OAEP-256');
+  const suite = new CipherSuite({ kem: new MlKem768(), kdf: new HkdfSha256(), aead: new Aes256Gcm() });
+  const { publicKey, privateKey } = await suite.kem.generateKeyPair();
+  const pub = Buffer.from(await suite.kem.serializePublicKey(publicKey)).toString('base64url');
   const encryption_key = {
     kid: 'vtk_example',
-    alg: 'RSA-OAEP-256',
+    alg: 'HPKE-ML-KEM-768',
     enc: 'A256GCM',
-    jwk: await exportJWK(publicKey),
+    jwk: { kty: 'AKP', alg: 'ML-KEM-768', pub },
   };
   const fetcher = Object.assign(
     mock(async (_input: string | URL | Request, _init?: RequestInit) =>
@@ -83,9 +86,18 @@ test('keeps the capability in the fragment and sends only ciphertext', async () 
   expect(body).not.toContain('replacement');
   const sent = JSON.parse(body);
   expect(sent.version).toBe(1);
-  const { plaintext, protectedHeader } = await compactDecrypt(sent.fields.password.encrypted_value, privateKey);
+  const envelope = sent.fields.password.encrypted_value;
+  expect(envelope).toMatch(/^hpke-v1\.vtk_example\.[A-Za-z0-9_-]+$/);
+  const payload = Buffer.from(envelope.split('.')[2], 'base64url');
+  const plaintext = await suite.open(
+    {
+      recipientKey: privateKey,
+      enc: payload.subarray(0, 1088),
+      info: new TextEncoder().encode('kernel.vault.credential.hpke-v1.vtk_example'),
+    },
+    payload.subarray(1088),
+  );
   expect(new TextDecoder().decode(plaintext)).toBe('replacement');
-  expect(protectedHeader).toMatchObject({ alg: 'RSA-OAEP-256', enc: 'A256GCM', kid: 'vtk_example' });
   expect(window.location.pathname).toBe('/credentials/collect-encrypted');
   expect(window.location.hash).toBe('');
 });
