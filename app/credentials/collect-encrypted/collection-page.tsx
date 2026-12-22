@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { VaultRsaEncryptionKey } from '@onkernel/sdk/resources/vaults';
+import type { VaultHpkeEncryptionKey } from '@onkernel/sdk/resources/vaults';
 import {
   CredentialForm,
   CredentialFormError,
@@ -45,7 +45,7 @@ export function CollectionPage() {
 }
 
 function RequestForm({ token }: { token: string }) {
-  const [collection, setCollection] = useState<{ item: CredentialItem; key: VaultRsaEncryptionKey }>();
+  const [collection, setCollection] = useState<{ item: CredentialItem; key: VaultHpkeEncryptionKey }>();
   const [failure, setFailure] = useState<CollectionErrorCode>();
   const authorization = `Bearer ${token}`;
 
@@ -103,19 +103,19 @@ function RequestForm({ token }: { token: string }) {
   );
 }
 
-function vaultEncryptionKey(value: unknown): VaultRsaEncryptionKey {
-  const key = value as VaultRsaEncryptionKey | undefined;
+function vaultEncryptionKey(value: unknown): VaultHpkeEncryptionKey {
+  const key = value as VaultHpkeEncryptionKey | undefined;
   if (
     typeof key?.kid !== 'string' ||
-    key.alg !== 'RSA-OAEP-256' ||
+    key.alg !== 'HPKE-ML-KEM-768' ||
     key.enc !== 'A256GCM' ||
-    key.jwk?.kty !== 'RSA' ||
-    typeof key.jwk.n !== 'string' ||
-    typeof key.jwk.e !== 'string'
+    key.jwk?.kty !== 'AKP' ||
+    key.jwk.alg !== 'ML-KEM-768' ||
+    typeof key.jwk.pub !== 'string'
   ) {
     throw new CredentialFormError('unavailable');
   }
-  return { kid: key.kid, alg: key.alg, enc: key.enc, jwk: { kty: 'RSA', n: key.jwk.n, e: key.jwk.e } };
+  return key;
 }
 
 function Message({ children }: { children: React.ReactNode }) {

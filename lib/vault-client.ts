@@ -1,9 +1,9 @@
 import Kernel, { APIError, ConflictError } from '@onkernel/sdk';
-import type { VaultRsaEncryptionKey } from '@onkernel/sdk/resources/vaults';
+import type { VaultHpkeEncryptionKey } from '@onkernel/sdk/resources/vaults';
 import type { CredentialVaultItem, VaultItem } from '@onkernel/sdk/resources/vaults/items';
 import type { CredentialItem, CredentialSubmission } from '@onkernel/vault-react/data';
-import { compactDecrypt, exportJWK, generateKeyPair, type CryptoKey } from 'jose';
-import type { EncryptedSubmission } from './encrypted-submission';
+import { base64urlnopad } from '@scure/base';
+import { hpkeInfo, suite, type EncryptedSubmission } from './encrypted-submission';
 import type { CollectionRequest } from './request-store';
 
 export class VaultConflictError extends Error {}
@@ -11,7 +11,7 @@ export class VaultInvalidRequestError extends Error {}
 
 export interface CredentialVaultClient {
   retrieve(request: CollectionRequest): Promise<unknown>;
-  encryptionKey(request: CollectionRequest): Promise<VaultRsaEncryptionKey>;
+  encryptionKey(request: CollectionRequest): Promise<VaultHpkeEncryptionKey>;
   update(request: CollectionRequest, submission: CredentialSubmission | EncryptedSubmission): Promise<unknown>;
 }
 
@@ -40,13 +40,13 @@ export class KernelCredentialVaultClient implements CredentialVaultClient {
     );
   }
 
-  async encryptionKey(request: CollectionRequest): Promise<VaultRsaEncryptionKey> {
+  async encryptionKey(request: CollectionRequest): Promise<VaultHpkeEncryptionKey> {
     const key = await this.kernel.vaults.retrieveEncryptionKey(
       request.vaultId,
-      { alg: 'RSA-OAEP-256' },
+      { alg: 'HPKE-ML-KEM-768' },
       this.requestOptions,
     );
-    if (key.alg !== 'RSA-OAEP-256') throw new Error('unexpected vault encryption algorithm');
+    if (key.alg !== 'HPKE-ML-KEM-768') throw new Error('unexpected vault encryption algorithm');
     return key;
   }
 
@@ -76,7 +76,7 @@ export class KernelCredentialVaultClient implements CredentialVaultClient {
 /** Stands in for Kernel, including decrypting `encrypted_value` with the vault's private key. */
 export class MockCredentialVaultClient implements CredentialVaultClient {
   private readonly items = new Map<string, CredentialItem>();
-  private key?: Promise<{ public: VaultRsaEncryptionKey; privateKey: CryptoKey }>;
+  private readonly keys = new Map<string, Promise<CryptoKeyPair & { kid: string }>>();
 
   async retrieve(request: CollectionRequest) {
     const item = this.items.get(request.itemId) ?? this.createItem(request.itemId);
@@ -84,17 +84,26 @@ export class MockCredentialVaultClient implements CredentialVaultClient {
     return structuredClone(item);
   }
 
-  async encryptionKey() {
-    return (await this.keyPair()).public;
+  async encryptionKey(request: CollectionRequest): Promise<VaultHpkeEncryptionKey> {
+    const { publicKey, kid } = await this.keyPair(request.vaultId);
+    const pub = base64urlnopad.encode(new Uint8Array(await suite.kem.serializePublicKey(publicKey)));
+    return {
+      kid,
+      alg: 'HPKE-ML-KEM-768',
+      enc: 'A256GCM',
+      jwk: { kty: 'AKP', alg: 'ML-KEM-768', pub },
+    };
   }
 
   async update(request: CollectionRequest, submission: CredentialSubmission | EncryptedSubmission) {
-    const item = this.items.get(request.itemId) ?? this.createItem(request.itemId);
+    const item = await this.retrieve(request);
     if (item.version !== submission.version) throw new VaultConflictError();
     for (const [name, edit] of Object.entries(submission.fields)) {
       const field = item.spec.fields.find((candidate) => candidate.name === name);
       if (!field) throw new VaultInvalidRequestError();
-      const value = 'encrypted_value' in edit ? await this.decrypt(edit.encrypted_value) : edit.value;
+      const value = 'encrypted_value' in edit
+        ? await this.decrypt(request.vaultId, edit.encrypted_value)
+        : edit.value;
       item.state.fields[name] = value === null || value === ''
         ? { has_value: false }
         : field.sensitive
@@ -107,33 +116,34 @@ export class MockCredentialVaultClient implements CredentialVaultClient {
     return structuredClone(item);
   }
 
-  private async decrypt(encrypted: string) {
-    const { privateKey, public: key } = await this.keyPair();
+  private async decrypt(vaultId: string, encrypted: string) {
+    const [version, kid, encoded, extra] = encrypted.split('.');
+    const key = await this.keyPair(vaultId);
+    if (version !== 'hpke-v1' || kid !== key.kid || !encoded || extra !== undefined) {
+      throw new VaultInvalidRequestError();
+    }
     try {
-      const { plaintext, protectedHeader } = await compactDecrypt(encrypted, privateKey, {
-        keyManagementAlgorithms: ['RSA-OAEP-256'],
-        contentEncryptionAlgorithms: ['A256GCM'],
-      });
-      if (protectedHeader.kid !== key.kid) throw new Error('kid mismatch');
+      const payload = base64urlnopad.decode(encoded);
+      const enc = payload.slice(0, suite.kem.encSize);
+      const plaintext = await suite.open(
+        { recipientKey: key.privateKey, enc, info: hpkeInfo(kid) },
+        payload.slice(suite.kem.encSize),
+      );
       return new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
     } catch {
       throw new VaultInvalidRequestError();
     }
   }
 
-  private keyPair() {
-    this.key ??= (async () => {
-      const { publicKey, privateKey } = await generateKeyPair('RSA-OAEP-256');
-      const { n, e } = await exportJWK(publicKey);
-      const key: VaultRsaEncryptionKey = {
-        kid: 'vtk_mock',
-        alg: 'RSA-OAEP-256',
-        enc: 'A256GCM',
-        jwk: { kty: 'RSA', n: n!, e: e! },
-      };
-      return { privateKey, public: key };
-    })();
-    return this.key;
+  private keyPair(vaultId: string) {
+    let pair = this.keys.get(vaultId);
+    if (!pair) {
+      pair = suite.kem.generateKeyPair().then(({ publicKey, privateKey }) => ({
+        publicKey, privateKey, kid: `vtk_${crypto.randomUUID()}`,
+      }));
+      this.keys.set(vaultId, pair);
+    }
+    return pair;
   }
 
   private createItem(id: string): CredentialItem {

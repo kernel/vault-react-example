@@ -9,8 +9,8 @@ import {
 } from './vault-client';
 
 const bearerPattern = /^Bearer ([A-Za-z0-9_-]{43})$/;
-// Compact JWE: five base64url segments. Kernel rejects anything it cannot decrypt.
-const compactJwePattern = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*){4}$/;
+// Check the envelope shape here. Kernel authenticates the ciphertext.
+const hpkePattern = /^hpke-v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const maxEncryptedValueLength = 24 * 1024;
 
 function json(body: unknown, status = 200) {
@@ -129,7 +129,7 @@ export function createCollectionHandler({
           const clear = Object.hasOwn(replacement, 'value') && replacement.value === null && !field.required;
           const ciphertext = typeof value === 'string' &&
             value.length <= maxEncryptedValueLength &&
-            compactJwePattern.test(value);
+            hpkePattern.test(value);
           if (Object.keys(replacement).length !== 1 || !(clear || ciphertext)) {
             return json({ code: 'invalid' }, 400);
           }
